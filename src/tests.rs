@@ -1,3 +1,4 @@
+#[cfg(any(feature = "ptx", feature = "amd", feature = "spirv"))]
 use super::*;
 
 /// Every kernel is PTX, with entry points of its own and nothing unresolved.
