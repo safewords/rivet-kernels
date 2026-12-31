@@ -17,7 +17,7 @@ exclude = [".github/"]
 name = "kernels"
 
 [features]
-default = ["ptx", "amd", "spirv", "mesa"]
+default = ["ptx", "amd", "spirv", "mesa", "vulkan"]
 # PTX, for CUDA.
 ptx = []
 # Machine code for AMD's families of chips, for HIP and for OpenCL on ROCm.
@@ -26,6 +26,8 @@ amd = ["dep:anyhow", "dep:rpng"]
 spirv = ["dep:anyhow", "dep:rpng"]
 # SPIR-V for Mesa's OpenCL, which AMD's cards have without ROCm.
 mesa = ["dep:anyhow", "dep:rpng"]
+# Shaders, for any card's Vulkan.
+vulkan = ["dep:anyhow", "dep:rpng"]
 # What each was compiled from, for the test that they are up to date.
 sources = []
 

@@ -11,6 +11,7 @@
 //! | [`amd`] | AMD, one object for each family of chips | `rivet-hip`, `rivet-opencl` | `device/build-amd.sh` |
 //! | [`spirv`] | Intel | `rivet-opencl` | `device/build-intel.sh` |
 //! | [`mesa`] | AMD through Mesa, or any card Mesa's `OpenCL` runs | `rivet-opencl` | `device/build-intel.sh` |
+//! | [`vulkan`] | any card, through Vulkan | `rivet-vulkan` | `device/build-intel.sh` |
 //!
 //! So this crate needs no codec to be used, and a codec's source to be rebuilt.
 //! A kernel is known by its codec's name, with `_enc` for an encoder's:
@@ -65,6 +66,19 @@ pub fn mesa(name: &str) -> anyhow::Result<Vec<u8>> {
     unpack(name, mesa_packed(name))
 }
 
+/// Shaders, which any card's Vulkan driver compiles: one for each kernel. For
+/// each there is the length of its name and the name, then the number of its
+/// words and the words, which are SPIR-V 1.5; all numbers are 32 bits,
+/// little-endian.
+///
+/// # Errors
+///
+/// When there are no kernels of that name.
+#[cfg(feature = "vulkan")]
+pub fn vulkan(name: &str) -> anyhow::Result<Vec<u8>> {
+    unpack(name, vulkan_packed(name))
+}
+
 /// [`amd`], as committed: compressed with zlib.
 #[cfg(feature = "amd")]
 fn amd_packed(name: &str) -> Option<&'static [u8]> {
@@ -107,7 +121,26 @@ fn mesa_packed(name: &str) -> Option<&'static [u8]> {
     })
 }
 
-#[cfg(any(feature = "amd", feature = "spirv", feature = "mesa"))]
+/// [`vulkan`], as committed: compressed with zlib.
+#[cfg(feature = "vulkan")]
+fn vulkan_packed(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
+        "h264" => include_bytes!("vulkan/h264.vk.z"),
+        "hevc" => include_bytes!("vulkan/hevc.vk.z"),
+        "av1" => include_bytes!("vulkan/av1.vk.z"),
+        "h264_enc" => include_bytes!("vulkan/h264_enc.vk.z"),
+        "hevc_enc" => include_bytes!("vulkan/hevc_enc.vk.z"),
+        "av1_enc" => include_bytes!("vulkan/av1_enc.vk.z"),
+        _ => return None,
+    })
+}
+
+#[cfg(any(
+    feature = "amd",
+    feature = "spirv",
+    feature = "mesa",
+    feature = "vulkan"
+))]
 fn unpack(name: &str, packed: Option<&[u8]>) -> anyhow::Result<Vec<u8>> {
     let packed = packed.ok_or_else(|| anyhow::anyhow!("there are no {name} kernels"))?;
     rpng::deflate::zlib_decompress(packed).map_err(|e| anyhow::anyhow!("the {name} kernels: {e}"))
@@ -169,6 +202,20 @@ pub mod sources {
             "h264_enc" => include_str!("mesa/h264_enc.sources"),
             "hevc_enc" => include_str!("mesa/hevc_enc.sources"),
             "av1_enc" => include_str!("mesa/av1_enc.sources"),
+            _ => return None,
+        })
+    }
+
+    /// For [`vulkan`](super::vulkan).
+    #[must_use]
+    pub fn vulkan(name: &str) -> Option<&'static str> {
+        Some(match name {
+            "h264" => include_str!("vulkan/h264.sources"),
+            "hevc" => include_str!("vulkan/hevc.sources"),
+            "av1" => include_str!("vulkan/av1.sources"),
+            "h264_enc" => include_str!("vulkan/h264_enc.sources"),
+            "hevc_enc" => include_str!("vulkan/hevc_enc.sources"),
+            "av1_enc" => include_str!("vulkan/av1_enc.sources"),
             _ => return None,
         })
     }

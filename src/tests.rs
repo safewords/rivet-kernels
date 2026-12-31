@@ -1,4 +1,10 @@
-#[cfg(any(feature = "ptx", feature = "amd", feature = "spirv", feature = "mesa"))]
+#[cfg(any(
+    feature = "ptx",
+    feature = "amd",
+    feature = "spirv",
+    feature = "mesa",
+    feature = "vulkan"
+))]
 use super::*;
 
 /// Every kernel is PTX, with entry points of its own and nothing unresolved.
@@ -104,6 +110,38 @@ fn the_spirv_for_mesa_is_what_mesa_reads() {
     }
 }
 
+/// Every kernel that a card has through CUDA is a shader too.
+#[cfg(all(feature = "vulkan", feature = "ptx"))]
+#[test]
+fn there_is_a_shader_for_every_kernel() {
+    for name in NAMES {
+        let raw = vulkan(name).unwrap();
+        let word = |i: usize| u32::from_le_bytes(raw[i..i + 4].try_into().unwrap());
+        let (mut at, mut found) = (0, Vec::new());
+        while at < raw.len() {
+            let length = word(at) as usize;
+            found.push(std::str::from_utf8(&raw[at + 4..at + 4 + length]).unwrap());
+            at += 4 + length;
+            assert_eq!(
+                (word(at + 4), word(at + 8)),
+                (0x0723_0203, 0x0001_0500),
+                "{name}"
+            );
+            at += 4 + 4 * word(at) as usize;
+        }
+        assert_eq!(at, raw.len(), "{name}");
+        let ptx = ptx(name).unwrap();
+        let mut wanted: Vec<_> = ptx
+            .split(".visible .entry ")
+            .skip(1)
+            .map(|rest| rest.split('(').next().unwrap())
+            .collect();
+        found.sort_unstable();
+        wanted.sort_unstable();
+        assert_eq!(found, wanted, "{name}");
+    }
+}
+
 #[test]
 fn an_unknown_name_has_no_kernels() {
     #[cfg(feature = "ptx")]
@@ -114,4 +152,6 @@ fn an_unknown_name_has_no_kernels() {
     assert!(spirv("vp9").is_err());
     #[cfg(feature = "mesa")]
     assert!(mesa("vp9").is_err());
+    #[cfg(feature = "vulkan")]
+    assert!(vulkan("vp9").is_err());
 }
