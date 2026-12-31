@@ -9,7 +9,8 @@
 //! |---|---|---|---|
 //! | [`ptx`] | NVIDIA | `rivet-cuda` | `device/build.sh` |
 //! | [`amd`] | AMD, one object for each family of chips | `rivet-hip`, `rivet-opencl` | `device/build-amd.sh` |
-//! | [`spirv`] | Intel, and AMD through Mesa | `rivet-opencl` | `device/build-intel.sh` |
+//! | [`spirv`] | Intel | `rivet-opencl` | `device/build-intel.sh` |
+//! | [`mesa`] | AMD through Mesa, or any card Mesa's `OpenCL` runs | `rivet-opencl` | `device/build-intel.sh` |
 //!
 //! So this crate needs no codec to be used, and a codec's source to be rebuilt.
 //! A kernel is known by its codec's name, with `_enc` for an encoder's:
@@ -43,7 +44,7 @@ pub fn amd(name: &str) -> anyhow::Result<Vec<u8>> {
     unpack(name, amd_packed(name))
 }
 
-/// SPIR-V, which an `OpenCL` driver compiles for the card.
+/// SPIR-V, which Intel's `OpenCL` driver compiles for the card.
 ///
 /// # Errors
 ///
@@ -51,6 +52,17 @@ pub fn amd(name: &str) -> anyhow::Result<Vec<u8>> {
 #[cfg(feature = "spirv")]
 pub fn spirv(name: &str) -> anyhow::Result<Vec<u8>> {
     unpack(name, spirv_packed(name))
+}
+
+/// SPIR-V for Mesa's `OpenCL` (rusticl), which has neither the generic pointers
+/// of [`spirv`] nor its tables in global memory.
+///
+/// # Errors
+///
+/// When there are no kernels of that name.
+#[cfg(feature = "mesa")]
+pub fn mesa(name: &str) -> anyhow::Result<Vec<u8>> {
+    unpack(name, mesa_packed(name))
 }
 
 /// [`amd`], as committed: compressed with zlib.
@@ -81,7 +93,21 @@ fn spirv_packed(name: &str) -> Option<&'static [u8]> {
     })
 }
 
-#[cfg(any(feature = "amd", feature = "spirv"))]
+/// [`mesa`], as committed: compressed with zlib.
+#[cfg(feature = "mesa")]
+fn mesa_packed(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
+        "h264" => include_bytes!("mesa/h264.spv.z"),
+        "hevc" => include_bytes!("mesa/hevc.spv.z"),
+        "av1" => include_bytes!("mesa/av1.spv.z"),
+        "h264_enc" => include_bytes!("mesa/h264_enc.spv.z"),
+        "hevc_enc" => include_bytes!("mesa/hevc_enc.spv.z"),
+        "av1_enc" => include_bytes!("mesa/av1_enc.spv.z"),
+        _ => return None,
+    })
+}
+
+#[cfg(any(feature = "amd", feature = "spirv", feature = "mesa"))]
 fn unpack(name: &str, packed: Option<&[u8]>) -> anyhow::Result<Vec<u8>> {
     let packed = packed.ok_or_else(|| anyhow::anyhow!("there are no {name} kernels"))?;
     rpng::deflate::zlib_decompress(packed).map_err(|e| anyhow::anyhow!("the {name} kernels: {e}"))
@@ -129,6 +155,20 @@ pub mod sources {
             "h264_enc" => include_str!("spirv/h264_enc.sources"),
             "hevc_enc" => include_str!("spirv/hevc_enc.sources"),
             "av1_enc" => include_str!("spirv/av1_enc.sources"),
+            _ => return None,
+        })
+    }
+
+    /// For [`mesa`](super::mesa).
+    #[must_use]
+    pub fn mesa(name: &str) -> Option<&'static str> {
+        Some(match name {
+            "h264" => include_str!("mesa/h264.sources"),
+            "hevc" => include_str!("mesa/hevc.sources"),
+            "av1" => include_str!("mesa/av1.sources"),
+            "h264_enc" => include_str!("mesa/h264_enc.sources"),
+            "hevc_enc" => include_str!("mesa/hevc_enc.sources"),
+            "av1_enc" => include_str!("mesa/av1_enc.sources"),
             _ => return None,
         })
     }

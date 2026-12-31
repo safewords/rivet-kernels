@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Compiles the kernels to SPIR-V for Intel cards, for OpenCL to load:
+# Compiles the kernels to SPIR-V, for OpenCL to load:
 #   build-intel.sh [h264|hevc|av1][_enc]...   (all six by default)
+#
+# There are two forms of it. src/spirv is for Intel's drivers. src/mesa is for
+# Mesa's (rusticl), which an AMD card has without ROCm: that one knows neither
+# generic pointers nor tables in global memory, so definite.py gives every
+# pointer its own kind of memory first.
 #
 # rustc has no such target. Its IR for NVIDIA is retargeted as text
 # (retarget.py, which stops at what it does not know), LLVM's SPIR-V back end
@@ -14,11 +19,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 tc=${RIVET_SPV_TOOLCHAIN:-1.101.0}
 llvm=${LLVM_BIN:-/opt/homebrew/opt/llvm@22/bin}
-out=${SPV_OUT:-../src/spirv}
+out=${SPV_OUT:-../src}
 target=${CARGO_TARGET_DIR:-target}
 bin=$(dirname "$(rustup which --toolchain "$tc" cargo)")
 unset CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS RUSTFLAGS
-mkdir -p "$out"
+mkdir -p "$out/spirv" "$out/mesa"
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
 # -disable-lsr: llc's loop strength reduction makes integers of odd widths (i31),
@@ -45,7 +50,18 @@ for c in "$@"; do
   fi
   python3 check_spv.py "$tmp/$c.spv"
   python3 -c 'import sys, zlib; open(sys.argv[2], "wb").write(zlib.compress(open(sys.argv[1], "rb").read(), 9))' \
-    "$tmp/$c.spv" "$out/$c.spv.z"
-  ./sources.sh "$c" > "$out/$c.sources"
-  echo "$out/$c.spv.z: $(wc -c < "$tmp/$c.spv") bytes, $(wc -c < "$out/$c.spv.z") compressed"
+    "$tmp/$c.spv" "$out/spirv/$c.spv.z"
+  ./sources.sh "$c" > "$out/spirv/$c.sources"
+  echo "$out/spirv/$c.spv.z: $(wc -c < "$tmp/$c.spv") bytes, $(wc -c < "$out/spirv/$c.spv.z") compressed"
+
+  # For Mesa. llc's own check of its machine code is off: it takes a constant that
+  # several blocks share for one that does not reach them, and constants go to the
+  # head of the module in the end. check_spv.py looks at the result either way.
+  python3 definite.py "$llvm/opt" "$tmp/$c.ll" "$tmp/$c.mesa.ll"
+  llc -verify-machineinstrs=0 -filetype=obj "$tmp/$c.mesa.ll" -o "$tmp/$c.mesa.spv"
+  python3 check_spv.py "$tmp/$c.mesa.spv" --mesa yes
+  python3 -c 'import sys, zlib; open(sys.argv[2], "wb").write(zlib.compress(open(sys.argv[1], "rb").read(), 9))' \
+    "$tmp/$c.mesa.spv" "$out/mesa/$c.spv.z"
+  cp "$out/spirv/$c.sources" "$out/mesa/$c.sources"
+  echo "$out/mesa/$c.spv.z: $(wc -c < "$tmp/$c.mesa.spv") bytes, $(wc -c < "$out/mesa/$c.spv.z") compressed"
 done

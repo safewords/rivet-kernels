@@ -1,4 +1,4 @@
-#[cfg(any(feature = "ptx", feature = "amd", feature = "spirv"))]
+#[cfg(any(feature = "ptx", feature = "amd", feature = "spirv", feature = "mesa"))]
 use super::*;
 
 /// Every kernel is PTX, with entry points of its own and nothing unresolved.
@@ -66,6 +66,44 @@ fn the_spirv_is_whole() {
     }
 }
 
+/// Mesa's reader takes no generic pointers, no tables in global memory and no
+/// constant expressions; given them it stops the process, or never comes back.
+#[cfg(feature = "mesa")]
+#[test]
+fn the_spirv_for_mesa_is_what_mesa_reads() {
+    const CAPABILITY: u32 = 17;
+    const CONSTANT_EXPRESSION: u32 = 52;
+    const VARIABLE: u32 = 59;
+    const GENERIC_POINTER: u32 = 38;
+    const CONSTANT_MEMORY: u32 = 0;
+    for name in NAMES {
+        let raw = mesa(name).unwrap();
+        let words: Vec<u32> = raw
+            .as_chunks()
+            .0
+            .iter()
+            .map(|&w| u32::from_le_bytes(w))
+            .collect();
+        assert_eq!(words[..2], [0x0723_0203, 0x0001_0200], "{name}");
+        let mut at = 5;
+        while at < words.len() {
+            let (length, code) = ((words[at] >> 16) as usize, words[at] & 0xffff);
+            let of = &words[at + 1..at + length];
+            assert_ne!(code, CONSTANT_EXPRESSION, "{name}");
+            assert!(
+                code != CAPABILITY || of[0] != GENERIC_POINTER,
+                "{name}: generic pointers"
+            );
+            // With a fourth word, which is what it starts as.
+            assert!(
+                code != VARIABLE || of.len() < 4 || of[2] == CONSTANT_MEMORY,
+                "{name}: a table that is not constant memory"
+            );
+            at += length;
+        }
+    }
+}
+
 #[test]
 fn an_unknown_name_has_no_kernels() {
     #[cfg(feature = "ptx")]
@@ -74,4 +112,6 @@ fn an_unknown_name_has_no_kernels() {
     assert!(amd("vp9").is_err());
     #[cfg(feature = "spirv")]
     assert!(spirv("vp9").is_err());
+    #[cfg(feature = "mesa")]
+    assert!(mesa("vp9").is_err());
 }
