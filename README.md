@@ -7,7 +7,8 @@ them. Imported as `kernels`.
 |---|---|---|---|---|
 | `src/ptx` | PTX, which the driver compiles | NVIDIA | [rivet-cuda](https://github.com/safewords/rivet-cuda) | `device/build.sh` |
 | `src/amd` | machine code, one object for each family of chips | AMD | [rivet-hip](https://github.com/safewords/rivet-hip), [rivet-opencl](https://github.com/safewords/rivet-opencl) | `device/build-amd.sh` |
-| `src/spirv` | SPIR-V, which the driver compiles | Intel, AMD through Mesa | [rivet-opencl](https://github.com/safewords/rivet-opencl) | `device/build-intel.sh` |
+| `src/spirv` | SPIR-V, which the driver compiles | Intel | [rivet-opencl](https://github.com/safewords/rivet-opencl) | `device/build-intel.sh` |
+| `src/mesa` | SPIR-V as Mesa can take it, which the driver compiles | AMD through Mesa | [rivet-opencl](https://github.com/safewords/rivet-opencl) | `device/build-intel.sh` |
 
 The drivers call this crate; it calls none of them, and no codec.
 
@@ -36,7 +37,7 @@ After a kernel's source has changed, in `crates/kernels/device`:
 ```sh
 ./build.sh av1 av1_enc        # NVIDIA
 ./build-amd.sh av1 av1_enc    # AMD: about eight minutes for all six
-./build-intel.sh av1 av1_enc  # Intel
+./build-intel.sh av1 av1_enc  # Intel, and AMD through Mesa
 ```
 
 Each script says at its top what it needs. Without names it builds all six. To
@@ -48,9 +49,23 @@ A test of rivet-codec's compares them with the codecs' source, so a kernel
 cannot change without its builds. That test is not here because this repository
 does not have the source.
 
+## Why Mesa has a form of its own
+
+An AMD card without ROCm gets its OpenCL from Mesa (rusticl), and the SPIR-V that
+Intel's driver takes brings that one down: it knows no generic pointers, takes no
+tables in global memory and reads no constant expressions. `device/definite.py`
+gives each pointer the kind of memory it points to, and stops the build where
+that cannot be proven. It also works out addresses as integers and finishes each
+division itself, because Mesa loses pointers when it unrolls loops, and divides
+inexactly. The kernels' source is the same, and so are their results.
+
+What it makes can be checked without a card: Mesa's software device runs it
+(`RUSTICL_ENABLE=llvmpipe` with `RIVET_OPENCL_ANY=1`), and Mesa built with
+`-Dtools=drm-shim` compiles it for a named chip, `AMDGPU_GPU_ID=polaris12`.
+
 ## Features
 
-`ptx`, `amd` and `spirv` choose what is compiled in; a program carries only the
+`ptx`, `amd`, `spirv` and `mesa` choose what is compiled in; a program carries only the
 forms its drivers load. `sources` adds the checksums, for the test.
 
 ## Licence

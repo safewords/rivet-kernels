@@ -2,13 +2,14 @@
 """Reads a SPIR-V binary on its own terms (not LLVM's): checks it, and with
 --c writes it out as C, so that the very module a GPU would get can be run on a CPU.
 
-    check_spv.py in.spv [--c out.c --set NAME]
+    check_spv.py in.spv [--mesa yes] [--c out.c --set NAME]
 
 It is no spirv-val. It checks: header and instruction framing, only known
 opcodes, ids below the bound and defined once, operand types of arithmetic,
 memory and conversions, phis against the real predecessors, that every
 definition dominates its uses, Generic pointers made only by a cast or an
-address, capabilities, extensions, and that nothing is imported.
+address, capabilities, extensions, and that nothing is imported. With --mesa also that
+there is nothing in it that Mesa's OpenCL cannot read.
 """
 import re, struct, sys, collections
 src = sys.argv[1]; opt = dict(zip(sys.argv[2::2], sys.argv[3::2]))
@@ -88,6 +89,12 @@ for v, (sc, init) in var.items():
 for i_, n_, kind in link:
     if kind == 1 and i_ not in builtin: die('unresolved import', n_)
 if any(c[0] == '?' for c in caps) or exts: print('  ATTENTION', caps, exts)
+if '--mesa' in opt:
+    # What Mesa's reader does not take, or takes and then never finishes with.
+    if 'GenericPointer' in caps: die('generic pointers')
+    if used[52]: die('a constant expression')
+    for v, (sc, init) in var.items():
+        if init is not None and sc != 0: die('variable', v, 'has an initialiser and is not constant memory')
 
 # ---- as C ---------------------------------------------------------------
 decl = []; tn = {}
