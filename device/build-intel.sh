@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Compiles the kernels to SPIR-V, for OpenCL to load:
+# Compiles the kernels to SPIR-V, for OpenCL and for Vulkan to load:
 #   build-intel.sh [h264|hevc|av1][_enc]...   (all six by default)
 #
-# There are two forms of it. src/spirv is for Intel's drivers. src/mesa is for
+# There are three forms of it. src/spirv is for Intel's drivers. src/mesa is for
 # Mesa's (rusticl), which an AMD card has without ROCm: that one knows neither
 # generic pointers nor tables in global memory, so definite.py gives every
-# pointer its own kind of memory first.
+# pointer its own kind of memory first. src/vulkan is shaders, for any card's
+# Vulkan: vulkan.py makes them, of what definite.py has made.
 #
 # rustc has no such target. Its IR for NVIDIA is retargeted as text
 # (retarget.py, which stops at what it does not know), LLVM's SPIR-V back end
@@ -23,7 +24,7 @@ out=${SPV_OUT:-../src}
 target=${CARGO_TARGET_DIR:-target}
 bin=$(dirname "$(rustup which --toolchain "$tc" cargo)")
 unset CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS RUSTFLAGS
-mkdir -p "$out/spirv" "$out/mesa"
+mkdir -p "$out/spirv" "$out/mesa" "$out/vulkan"
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
 # -disable-lsr: llc's loop strength reduction makes integers of odd widths (i31),
@@ -64,4 +65,13 @@ for c in "$@"; do
     "$tmp/$c.mesa.spv" "$out/mesa/$c.spv.z"
   cp "$out/spirv/$c.sources" "$out/mesa/$c.sources"
   echo "$out/mesa/$c.spv.z: $(wc -c < "$tmp/$c.mesa.spv") bytes, $(wc -c < "$out/mesa/$c.spv.z") compressed"
+
+  # For Vulkan. With a directory in SPIRV_VAL_OUT the shaders are also put there
+  # one by one, for `spirv-val --target-env vulkan1.2`.
+  [ -z "${SPIRV_VAL_OUT:-}" ] || mkdir -p "$SPIRV_VAL_OUT/$c"
+  python3 vulkan.py "$llvm/opt" "$tmp/$c.mesa.ll" "$tmp/$c.vk" ${SPIRV_VAL_OUT:+"$SPIRV_VAL_OUT/$c"}
+  python3 -c 'import sys, zlib; open(sys.argv[2], "wb").write(zlib.compress(open(sys.argv[1], "rb").read(), 9))' \
+    "$tmp/$c.vk" "$out/vulkan/$c.vk.z"
+  cp "$out/spirv/$c.sources" "$out/vulkan/$c.sources"
+  echo "$out/vulkan/$c.vk.z: $(wc -c < "$tmp/$c.vk") bytes, $(wc -c < "$out/vulkan/$c.vk.z") compressed"
 done

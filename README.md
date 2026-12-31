@@ -9,6 +9,7 @@ them. Imported as `kernels`.
 | `src/amd` | machine code, one object for each family of chips | AMD | [rivet-hip](https://github.com/safewords/rivet-hip), [rivet-opencl](https://github.com/safewords/rivet-opencl) | `device/build-amd.sh` |
 | `src/spirv` | SPIR-V, which the driver compiles | Intel | [rivet-opencl](https://github.com/safewords/rivet-opencl) | `device/build-intel.sh` |
 | `src/mesa` | SPIR-V as Mesa can take it, which the driver compiles | AMD through Mesa | [rivet-opencl](https://github.com/safewords/rivet-opencl) | `device/build-intel.sh` |
+| `src/vulkan` | shaders, one for each kernel, which the driver compiles | any card | [rivet-vulkan](https://github.com/safewords/rivet-vulkan) | `device/build-intel.sh` |
 
 The drivers call this crate; it calls none of them, and no codec.
 
@@ -37,7 +38,7 @@ After a kernel's source has changed, in `crates/kernels/device`:
 ```sh
 ./build.sh av1 av1_enc        # NVIDIA
 ./build-amd.sh av1 av1_enc    # AMD: about eight minutes for all six
-./build-intel.sh av1 av1_enc  # Intel, and AMD through Mesa
+./build-intel.sh av1 av1_enc  # Intel, AMD through Mesa, and Vulkan
 ```
 
 Each script says at its top what it needs. Without names it builds all six. To
@@ -63,9 +64,19 @@ What it makes can be checked without a card: Mesa's software device runs it
 (`RUSTICL_ENABLE=llvmpipe` with `RIVET_OPENCL_ANY=1`), and Mesa built with
 `-Dtools=drm-shim` compiles it for a named chip, `AMDGPU_GPU_ID=polaris12`.
 
+## The shaders for Vulkan
+
+Vulkan takes SPIR-V as well, but a shader's: pointers may not be worked out,
+branches have to nest, and there are no arguments. LLVM's back end does not make
+that of kernels, so `device/vulkan.py` does, from what `definite.py` has made for
+Mesa. It lets LLVM nest the branches, turns every address into a number that
+becomes a pointer for one read or write, and stops at an instruction it does not
+know. With `SPIRV_VAL_OUT=<directory>` the build also leaves each shader there by
+itself, for Khronos's `spirv-val --target-env vulkan1.2`, which passes all of them.
+
 ## Features
 
-`ptx`, `amd`, `spirv` and `mesa` choose what is compiled in; a program carries only the
+`ptx`, `amd`, `spirv`, `mesa` and `vulkan` choose what is compiled in; a program carries only the
 forms its drivers load. `sources` adds the checksums, for the test.
 
 ## Licence
